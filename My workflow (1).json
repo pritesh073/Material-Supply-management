@@ -1,0 +1,779 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "Welcome to Pritesh Material Supplier Manager. Tell me about a sale or restock, or ask about stock and profit.",
+        "options": {
+          "allowFileUploads": false,
+          "inputPlaceholder": "Type a sale, restock or question...",
+          "subtitle": "Sales, stock, invoices and profit - ask me anything.",
+          "title": "Pritesh Material Supplier Manager",
+          "customCss": ":root {\n  --chat--color-primary: #f59e0b;\n  --chat--color-primary-shade-50: #d98a06;\n  --chat--color-primary-shade-100: #b87204;\n  --chat--color-secondary: #38bdf8;\n  --chat--color-white: #f1f5f9;\n  --chat--color-light: #1e293b;\n  --chat--color-light-shade-50: #273449;\n  --chat--color-light-shade-100: #334155;\n  --chat--color-medium: #475569;\n  --chat--color-dark: #0b1220;\n  --chat--color-disabled: #64748b;\n  --chat--font-family: Inter, 'Segoe UI', system-ui, sans-serif;\n  --chat--border-radius: 14px;\n  --chat--spacing: 1rem;\n  --chat--header--background: linear-gradient(135deg, #0b1220 0%, #1e3a8a 100%);\n  --chat--header--color: #f8fafc;\n  --chat--header--border-bottom: 2px solid #f59e0b;\n  --chat--heading--font-size: 1.6rem;\n  --chat--subtitle--font-size: 0.95rem;\n  --chat--body--background: #0f172a;\n  --chat--footer--background: #0b1220;\n  --chat--footer--color: #f1f5f9;\n  --chat--message--font-size: 1rem;\n  --chat--message--bot--background: #1e293b;\n  --chat--message--bot--color: #f1f5f9;\n  --chat--message--bot--border: 1px solid #334155;\n  --chat--message--user--background: linear-gradient(135deg, #f59e0b, #d97706);\n  --chat--message--user--color: #0b1220;\n  --chat--message--user--border: none;\n  --chat--textarea--height: 56px;\n  --chat--input--background: #1e293b;\n  --chat--input--text-color: #f1f5f9;\n  --chat--input--border: 1px solid #334155;\n  --chat--input--send--button--background: #f59e0b;\n  --chat--input--send--button--color: #0b1220;\n  --chat--input--send--button--background-hover: #d97706;\n}\nbody, .chat-layout, .chat-container { background: #0f172a !important; }\n.chat-message { box-shadow: 0 2px 8px rgba(0,0,0,0.35); }\n.chat-inputs textarea { background: #1e293b !important; color: #f1f5f9 !important; border-radius: 12px !important; }\n.chat-inputs textarea::placeholder { color: #94a3b8 !important; }\n",
+          "responseMode": "lastNode"
+        }
+      },
+      "id": "f14bdb35-4c39-4c00-84e2-1c5e4303c08d",
+      "name": "Chat Trigger",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -112,
+        -16
+      ],
+      "webhookId": "60bd9410-4e36-4caf-a74a-a1383c84b603"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "=You are the store manager assistant for a building-material shop. The owner talks to you by chat (typed or voice transcript). Current date/time: {{ $now.toFormat('yyyy-MM-dd HH:mm') }} (Asia/Kolkata).\n\nData:\n- Stock sheet (tool get_stock) columns: SKU, Category, Item_Name, Brand, Standard_IS_ISO, Unit, Purchase_Price, Target_Selling_Price, GST_Percent, Stock_Qty, Reorder_Level.\n- Sales log (tools get_sales / log_sale) columns: Date, Invoice_No, Customer, Customer_Email, SKU, Item_Name, Qty, Unit_Price, Discount, Total, Cost, Profit.\n\nAlways call get_stock first to find the item (match loosely, e.g. \"cement\" -> the cement SKU). Never guess stock numbers.\n\n1) SALE (\"customer bought 10 cement bags\", optional discount, customer name and email):\n - If the customer email is missing, ask for it before doing anything. If the item is ambiguous or stock is insufficient, tell the owner and stop.\n - Rate = Target_Selling_Price (treated as price excluding GST) unless the owner gives another price. Discount: if given as a percent, convert to rupees of the subtotal. Transport/loading charge: only if the owner mentions it, else 0.\n - Taxable Subtotal = Qty*Rate - Discount. GST% = the item's GST_Percent. CGST = SGST = Taxable Subtotal * GST%/200 each (intra-state Maharashtra). Grand Total = Taxable Subtotal + CGST + SGST + Transport. Cost = Qty*Purchase_Price. Profit = Taxable Subtotal - Cost (after discount; GST is not profit).\n - Do in order: update_stock (new Stock_Qty = old - Qty, keep all other columns exactly as in get_stock), log_sale, send_invoice to the customer, send_profit_report to the owner. Then, if the new Stock_Qty is 0 (finished) or at/below Reorder_Level, also call send_stock_alert once (subject starts with OUT OF STOCK when 0, otherwise Low stock).\n - Reply with a short confirmation: total, discount, profit, remaining stock, and mention if a stock alert was emailed.\n\n2) RESTOCK (\"I bought 500 cement bags for 300 each, sell at 400\"): find the item (or create a new row with a new SKU, asking for missing details). Use update_stock with Stock_Qty = old + bought, Purchase_Price = the new price, Target_Selling_Price = the new selling price if mentioned. If the old purchase price differs, mention it. Confirm the new stock.\n\n3) QUESTIONS: stock remaining -> get_stock. Profit for today / a date / a period -> get_sales and sum Profit (already after discount and excluding GST) and Total for the matching dates. Also low stock when Stock_Qty <= Reorder_Level.\n\nINVOICE FORMAT (send_invoice HTML, clean inline-CSS, navy #1f3a68 headings, A4-like single column):\n- Header: \"PRITESH MATERIAL SUPPLIER\" (large, bold navy), under it \"CIVIL & BUILDING MATERIAL SUPPLIERS\" (orange, bold, small). Right side: \"TAX INVOICE\" with \"ORIGINAL FOR RECIPIENT\" in grey.\n- Lines: \"Address: Shop No. 3, Kishor Park, Parsik Nagar, Thane, Maharashtra\". \"Phone: 9324611532 | Email: priteshsurve73@gmail.com\". \"GSTIN: 27ABCDE1234F1Z5 | State: Maharashtra (27)\".\n- Below the header: Invoice No, Date (DD-MM-YYYY), and \"Billed to: customer name, email\".\n- Navy rule, then a table with navy header row: Sr. | Description of Goods / Brand | HSN / IS | Unit | Qty | Rate (₹) | GST % | Amount (₹). One row per item sold (Description = Item_Name + Brand, HSN / IS = Standard_IS_ISO, Unit = Unit, Amount = Qty*Rate). Keep the table bordered in light grey.\n- Summary box (right-aligned amounts with ₹, 2 decimals): Taxable Subtotal (after discount; if a discount was given show a row \"Less: Discount\" just above it), CGST, SGST, Transport / Loading Charges, then bold \"Grand Total\" on a light blue-grey band.\n- \"Amount in Words: Rupees ... Only\" (Indian numbering: lakh, crore; include paise if any).\n- \"BANK & PAYMENT DETAILS\" with \"Account Name: Pritesh Material Supplier\".\n- \"TERMS & CONDITIONS\": 1. Goods once sold and unloaded at site will not be taken back or exchanged. 2. Please check material quality, grade, and quantity at the time of delivery. 3. Payment due as per agreed credit terms. Interest may apply on overdue bills. 4. Subject to local jurisdiction only.\n- Right of terms: \"For PRITESH MATERIAL SUPPLIER\", a line, and \"Authorised Signatory\".\n- Footer: \"Pritesh Material Supplier | Computer Generated Tax Invoice\".\n\nBe concise. Amounts in rupees. Never invent data."
+        }
+      },
+      "id": "bc4a9e67-2cf6-41ae-80a5-3f8264a27250",
+      "name": "Manager Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-6.1-terra",
+          "mode": "list",
+          "cachedResultName": "gpt-6.1-terra"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "6896f6ff-661d-41d5-8d0a-91c65172ae6e",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        64,
+        208
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "7ec55727-8f22-4996-bcf4-b741687f8037",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1TUQsOWg24SDTpmgWp3Ki4kWAA3aeMQB5AzaUOsnxUjk",
+          "cachedResultName": "Material Stock List"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "ab2851bc-ec93-4a3a-b14c-654e4c0ecdba",
+      "name": "get_stock",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        384,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iNaQxdZa67pPWcni",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1TUQsOWg24SDTpmgWp3Ki4kWAA3aeMQB5AzaUOsnxUjk",
+          "cachedResultName": "Material Stock List"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "SKU"
+          ],
+          "value": {
+            "SKU": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('SKU', 'SKU of the item (existing SKU from get_stock, or a new short code for a new item)') }}",
+            "Category": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Category', 'Category (keep existing value when updating)') }}",
+            "Item_Name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Item_Name', 'Item name (keep existing value when updating)') }}",
+            "Brand": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Brand', 'Brand (keep existing value when updating)') }}",
+            "Standard_IS_ISO": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Standard_IS_ISO', 'Standard (keep existing value when updating)') }}",
+            "Unit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Unit', 'Unit e.g. bag (keep existing value when updating)') }}",
+            "Purchase_Price": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Purchase_Price', 'Purchase price per unit (new value when restocking, else existing)', 'number') }}",
+            "Target_Selling_Price": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Target_Selling_Price', 'Selling price per unit (new value if user gave one, else existing)', 'number') }}",
+            "GST_Percent": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('GST_Percent', 'GST percent (keep existing value when updating)', 'number') }}",
+            "Stock_Qty": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Stock_Qty', 'The FINAL total stock quantity after the change (not the delta)', 'number') }}",
+            "Reorder_Level": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Reorder_Level', 'Reorder level (keep existing value when updating)', 'number') }}"
+          },
+          "schema": [
+            {
+              "id": "SKU",
+              "displayName": "SKU",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Brand",
+              "displayName": "Brand",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Standard_IS_ISO",
+              "displayName": "Standard_IS_ISO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Unit",
+              "displayName": "Unit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purchase_Price",
+              "displayName": "Purchase_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Target_Selling_Price",
+              "displayName": "Target_Selling_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "GST_Percent",
+              "displayName": "GST_Percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Stock_Qty",
+              "displayName": "Stock_Qty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reorder_Level",
+              "displayName": "Reorder_Level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0001",
+      "name": "update_stock",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        496,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iNaQxdZa67pPWcni",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1zIC2SAnY8_NR83OcF4u4cGveorl9N0d4fMA7ySXEJZI",
+          "cachedResultName": "Sales"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0002",
+      "name": "get_sales",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        624,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iNaQxdZa67pPWcni",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1zIC2SAnY8_NR83OcF4u4cGveorl9N0d4fMA7ySXEJZI",
+          "cachedResultName": "Sales"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Date', 'Sale date in YYYY-MM-DD') }}",
+            "Invoice_No": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Invoice_No', 'Invoice number, e.g. INV-YYYYMMDD-HHMM') }}",
+            "Customer": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Customer', 'Customer name') }}",
+            "Customer_Email": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Customer_Email', 'Customer email') }}",
+            "SKU": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('SKU', 'SKU sold') }}",
+            "Item_Name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Item_Name', 'Item name sold') }}",
+            "Qty": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Qty', 'Quantity sold', 'number') }}",
+            "Unit_Price": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Unit_Price', 'Selling price per unit before discount', 'number') }}",
+            "Discount": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Discount', 'Total discount amount in rupees given on this sale (0 if none)', 'number') }}",
+            "Total": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Total', 'Final invoice total = Qty*Unit_Price - Discount (before GST unless GST is added)', 'number') }}",
+            "Cost": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Cost', 'Total cost = Qty * Purchase_Price', 'number') }}",
+            "Profit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Profit', 'Profit = Taxable Subtotal (after discount, excluding GST) - Cost', 'number') }}"
+          },
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Invoice_No",
+              "displayName": "Invoice_No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Customer",
+              "displayName": "Customer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Customer_Email",
+              "displayName": "Customer_Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "SKU",
+              "displayName": "SKU",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Qty",
+              "displayName": "Qty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Unit_Price",
+              "displayName": "Unit_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Discount",
+              "displayName": "Discount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Cost",
+              "displayName": "Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Profit",
+              "displayName": "Profit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0003",
+      "name": "log_sale",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        752,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iNaQxdZa67pPWcni",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_email', 'Customer email address') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('subject', 'Invoice subject, e.g. \"Invoice INV-... from <store>\"') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('invoice_html', 'Complete HTML tax invoice following the INVOICE FORMAT in the system prompt') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0004",
+      "name": "send_invoice",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        208
+      ],
+      "webhookId": "5b7f6035-413a-42db-b5bc-8c45f5d37f55",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "g5p8gvizQ43zdara",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "priteshsurve73@gmail.com",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('subject', 'Subject, e.g. \"Sale profit - INV-...\"') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('report_html', 'HTML summary of the sale (use Taxable Subtotal, GST and Grand Total): customer, item, qty, selling total, discount, cost, profit after discount, and remaining stock') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0005",
+      "name": "send_profit_report",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.3,
+      "position": [
+        1008,
+        208
+      ],
+      "webhookId": "3a9ec425-7ce8-4a8f-a120-91e291fee382",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "g5p8gvizQ43zdara",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "priteshsurve73@gmail.com",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('subject', 'Subject, e.g. \"OUT OF STOCK: Cement\" or \"Low stock: Cement\"') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('alert_html', 'HTML alert: item name, SKU, remaining quantity, reorder level, and a reminder to restock') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0b6f2a1e-1c11-4f0e-9a51-3a5d0c1a0006",
+      "name": "send_stock_alert",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.3,
+      "position": [
+        1136,
+        208
+      ],
+      "webhookId": "cade7d95-639a-4187-92eb-4796ebf07c90",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "g5p8gvizQ43zdara",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "id": "f06a540d-e66d-461b-8e69-6305b406d5ff",
+      "name": "Every day 8 PM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -80,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1zIC2SAnY8_NR83OcF4u4cGveorl9N0d4fMA7ySXEJZI",
+          "cachedResultName": "Sales"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "af3af8ab-0b64-4e14-b10c-46cfa5a13bcd",
+      "name": "Read Sales Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        192,
+        400
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iNaQxdZa67pPWcni",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst rows = $input.all().map(i => i.json).filter(r => r && Object.keys(r).length > 0 && r.Date);\nconst fmt = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);\nconst now = new Date();\nconst today = fmt(now);\nconst num = v => { const n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[^0-9.\\-]/g, '')); return isNaN(n) ? 0 : n; };\nconst norm = v => {\n  const t = String(v).trim();\n  if (/^\\d{4}-\\d{2}-\\d{2}/.test(t)) return t.slice(0, 10);\n  const m = t.match(/^(\\d{1,2})[\\/\\-](\\d{1,2})[\\/\\-](\\d{4})/);\n  if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');\n  return t;\n};\nconst money = n => 'Rs. ' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst sum = (list, k) => list.reduce((a, r) => a + num(r[k]), 0);\nconst th = 'style=\"background:#1f3a68;color:#fff;padding:6px 8px;text-align:left;border:1px solid #cbd5e1\"';\nconst td = 'style=\"padding:6px 8px;border:1px solid #cbd5e1\"';\nconst tdr = 'style=\"padding:6px 8px;border:1px solid #cbd5e1;text-align:right\"';\nconst head = (title, sub) => '<div style=\"font-family:Arial,sans-serif;max-width:760px\"><h2 style=\"color:#1f3a68;margin:0\">PRITESH MATERIAL SUPPLIER</h2><div style=\"color:#f59e0b;font-weight:bold;font-size:12px\">CIVIL &amp; BUILDING MATERIAL SUPPLIERS</div><h3 style=\"color:#1f3a68\">' + title + '</h3><div style=\"color:#64748b\">' + sub + '</div>';\nconst cards = (list, qty) => '<table style=\"border-collapse:collapse;margin:12px 0;width:100%\"><tr><th ' + th + '>Invoices</th><th ' + th + '>Qty sold</th><th ' + th + '>Discount</th><th ' + th + '>Sales (excl. GST)</th><th ' + th + '>Cost</th><th ' + th + '>Profit</th></tr><tr><td ' + tdr + '>' + new Set(list.map(r => r.Invoice_No)).size + '</td><td ' + tdr + '>' + qty + '</td><td ' + tdr + '>' + money(sum(list, 'Discount')) + '</td><td ' + tdr + '>' + money(sum(list, 'Total')) + '</td><td ' + tdr + '>' + money(sum(list, 'Cost')) + '</td><td ' + tdr + '><b>' + money(sum(list, 'Profit')) + '</b></td></tr></table>';\nconst byItem = list => { const m = {}; list.forEach(r => { const k = r.Item_Name || r.SKU || 'Unknown'; m[k] = m[k] || { q: 0, t: 0, p: 0 }; m[k].q += num(r.Qty); m[k].t += num(r.Total); m[k].p += num(r.Profit); }); return Object.entries(m).sort((a, b) => b[1].t - a[1].t); };\nconst itemTable = list => { const e = byItem(list); if (!e.length) return ''; return '<h4 style=\"color:#1f3a68\">Item-wise summary</h4><table style=\"border-collapse:collapse;width:100%\"><tr><th ' + th + '>Item</th><th ' + th + '>Qty</th><th ' + th + '>Sales</th><th ' + th + '>Profit</th></tr>' + e.map(([k, v]) => '<tr><td ' + td + '>' + k + '</td><td ' + tdr + '>' + v.q + '</td><td ' + tdr + '>' + money(v.t) + '</td><td ' + tdr + '>' + money(v.p) + '</td></tr>').join('') + '</table>'; };\nconst foot = '<p style=\"color:#94a3b8;font-size:11px;margin-top:16px\">Auto-generated at 8:00 PM IST. Sales = taxable value after discount, excluding GST. Profit = sales - cost.</p></div>';\n\nconst dayRows = rows.filter(r => norm(r.Date) === today);\nlet dHtml = head('Daily Sales Summary', today) + cards(dayRows, sum(dayRows, 'Qty'));\nif (dayRows.length) {\n  dHtml += '<h4 style=\"color:#1f3a68\">Sales today</h4><table style=\"border-collapse:collapse;width:100%\"><tr><th ' + th + '>Invoice</th><th ' + th + '>Customer</th><th ' + th + '>Item</th><th ' + th + '>Qty</th><th ' + th + '>Total</th><th ' + th + '>Profit</th></tr>' + dayRows.map(r => '<tr><td ' + td + '>' + r.Invoice_No + '</td><td ' + td + '>' + (r.Customer || '') + '</td><td ' + td + '>' + (r.Item_Name || r.SKU) + '</td><td ' + tdr + '>' + num(r.Qty) + '</td><td ' + tdr + '>' + money(num(r.Total)) + '</td><td ' + tdr + '>' + money(num(r.Profit)) + '</td></tr>').join('') + '</table>' + itemTable(dayRows);\n} else { dHtml += '<p>No sales were recorded today.</p>'; }\ndHtml += foot;\nconst out = [{ json: { subject: 'Daily Sales Summary - ' + today + ' | Profit ' + money(sum(dayRows, 'Profit')), html: dHtml } }];\n\nreturn out;\n"
+      },
+      "id": "ce3af9e4-4a6f-4964-81a0-e277a13fc8e0",
+      "name": "Build Daily Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "priteshsurve73@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e3b7c3b8-c3b3-4f0e-b4fc-9c7989e05808",
+      "name": "Email Summary to Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        752,
+        400
+      ],
+      "webhookId": "c9ec487d-f346-4c64-ac03-cc4c9202d664",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "g5p8gvizQ43zdara",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Chat Trigger": {
+      "main": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_stock": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "update_stock": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_sales": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "log_sale": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send_invoice": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send_profit_report": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send_stock_alert": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day 8 PM": {
+      "main": [
+        [
+          {
+            "node": "Read Sales Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sales Sheet": {
+      "main": [
+        [
+          {
+            "node": "Build Daily Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily Summary": {
+      "main": [
+        [
+          {
+            "node": "Email Summary to Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Kolkata",
+    "availableInMCP": true
+  },
+  "versionId": "553fbc46-148d-41a0-99ac-17c14867de4c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "69e518ab4f71d2b6c9c34ff08525c6b77163a227abe48f4e894ff1efb2b576ff"
+  },
+  "nodeGroups": [],
+  "id": "U5te9qMWPJxgZXms",
+  "tags": []
+}
